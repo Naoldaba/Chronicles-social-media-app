@@ -1,66 +1,137 @@
-import {StyledPaper, StyledForm, StyledFileInput, StyledButtonSubmit} from './styles';
-import {Typography, TextField} from '@mui/material';
-import FileBase from 'react-file-base64';
-import { useState, useEffect } from 'react';
-import {useDispatch} from 'react-redux';
+import { useState, useEffect, useRef } from 'react';
+import { Box, Typography, TextField, Button, Stack, IconButton, CircularProgress } from '@mui/material';
+import CloudUploadOutlined from '@mui/icons-material/CloudUploadOutlined';
+import Close from '@mui/icons-material/Close';
+import { useDispatch, useSelector } from 'react-redux';
 import { createPost, updatePost } from '../../actions/posts';
-import {useSelector} from 'react-redux';
+import * as api from '../../services';
 
+const empty = { title: '', message: '', tags: '', selectedFile: '' };
 
-const Form = ({currId, setCurrId})=>{
+const Form = ({ currId, setCurrId, onClose }) => {
+  const dispatch = useDispatch();
+  const user = useSelector((state) => state.auth.authData?.profileInfo);
+  const post = useSelector((state) => (currId ? state.posts.posts.find((p) => p._id === currId) : null));
+  const [postData, setPostData] = useState(empty);
+  const [dragOver, setDragOver] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const inputRef = useRef(null);
 
-    const dispatch = useDispatch();
-    const post = useSelector((state)=>currId ? state.posts.find((post)=>post._id==currId): null);
+  useEffect(() => {
+    if (post) setPostData({ ...post, tags: Array.isArray(post.tags) ? post.tags.join(',') : post.tags });
+  }, [post]);
 
-    const [postData, setPostData] = useState({
-        title:"", message:"", tags:"", selectedFile:""
-    }) 
-    const user = JSON.parse(localStorage.getItem('profile'))
+  const clear = () => {
+    setCurrId?.(null);
+    setPostData(empty);
+  };
 
-    useEffect(()=>{
-        if(post) setPostData(post);
-    }, [post])
-    
-    const handleSubmit =(e)=>{
-        e.preventDefault();
-        if (currId){
-            dispatch(updatePost(currId, {...postData, name:user?.profileInfo.name}))
-        }else{
-            dispatch(createPost({...postData, name:user?.profileInfo.name}));
-        }
-        clear();
-    }
+  const processFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const base64 = reader.result;
+      setUploading(true);
+      try {
+        // Routes through the server, which uses object storage when configured
+        // and otherwise returns the inline data URL (base64 fallback).
+        const { data } = await api.uploadImage(base64);
+        setPostData((prev) => ({ ...prev, selectedFile: data.url || base64 }));
+      } catch {
+        setPostData((prev) => ({ ...prev, selectedFile: base64 }));
+      } finally {
+        setUploading(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
-    const clear = ()=>{
-        setCurrId(null);
-        setPostData({title:"", message:"", tags:"", selectedFile:""})
-    }
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    processFile(e.dataTransfer.files?.[0]);
+  };
 
-    if (!user?.profileInfo.name){
-        return (
-            <StyledPaper>
-                <Typography variant='h6' align='center' >
-                    Please Sign in to create your own chronicles
-                </Typography>
-            </StyledPaper>
-        )
-    }
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const payload = {
+      ...postData,
+      name: user?.name,
+      avatar: user?.avatar || '',
+      tags: typeof postData.tags === 'string' ? postData.tags.split(',').map((t) => t.trim()).filter(Boolean) : postData.tags,
+    };
+    if (currId) await dispatch(updatePost(currId, payload));
+    else await dispatch(createPost(payload));
+    clear();
+    onClose?.();
+  };
 
+  if (!user?.name) {
     return (
-        <StyledPaper>
-            <StyledForm noValidate autoComplete='off' onSubmit={handleSubmit} >
-                <Typography variant='h6'>{currId ? 'Editing' : 'Creating'} a moment</Typography>
-                <TextField name='title'  variant="outlined" label="Title" fullWidth value={postData.title} onChange={(e) => setPostData({...postData, title: e.target.value})}/>
-                <TextField name='message'  variant="outlined" label="Message" fullWidth value={postData.message} onChange={(e) => setPostData({...postData, message: e.target.value})}/>
-                <TextField name='tags'  variant="outlined" label="Tags" fullWidth value={postData.tags} onChange={(e) => setPostData({...postData, tags: e.target.value.split(',')})}/>
-                <StyledFileInput>
-                    <FileBase type="file" multiple={false} onDone={({base64})=>setPostData({...postData, selectedFile: base64})}/>
-                </StyledFileInput>
-                <StyledButtonSubmit variant='contained' color='primary' type='submit' size='large' fullWidth onSubmit={handleSubmit} >Submit</StyledButtonSubmit>
-                <StyledButtonSubmit variant='contained' color='secondary' onClick={clear} size='small' fullWidth >Clear</StyledButtonSubmit>
-            </StyledForm>
-        </StyledPaper>
-    )
-}
+      <Typography variant="body2" align="center" color="text.secondary" sx={{ py: 3 }}>
+        Please sign in to create your own chronicles.
+      </Typography>
+    );
+  }
+
+  return (
+    <Box component="form" onSubmit={handleSubmit} noValidate autoComplete="off">
+      <Stack spacing={2.2}>
+        <Typography variant="h6">{currId ? 'Edit chronicle' : 'New chronicle'}</Typography>
+        <TextField name="title" label="Title" fullWidth value={postData.title}
+          onChange={(e) => setPostData({ ...postData, title: e.target.value })} required />
+        <TextField name="message" label="What happened? (Markdown supported)" fullWidth multiline minRows={4} value={postData.message}
+          onChange={(e) => setPostData({ ...postData, message: e.target.value })} required />
+        <TextField name="tags" label="Tags (comma separated)" fullWidth value={postData.tags}
+          onChange={(e) => setPostData({ ...postData, tags: e.target.value })} />
+
+        {postData.selectedFile ? (
+          <Box sx={{ position: 'relative', borderRadius: 3, overflow: 'hidden' }}>
+            <Box sx={{ height: 170, backgroundImage: `url(${postData.selectedFile})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
+            <IconButton
+              size="small" aria-label="Remove image"
+              onClick={() => setPostData({ ...postData, selectedFile: '' })}
+              sx={{ position: 'absolute', top: 8, right: 8, bgcolor: 'rgba(0,0,0,0.55)', color: '#fff', '&:hover': { bgcolor: 'rgba(0,0,0,0.75)' } }}
+            >
+              <Close fontSize="small" />
+            </IconButton>
+          </Box>
+        ) : (
+          <Box
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+            sx={{
+              cursor: 'pointer', borderRadius: 3, p: 3, textAlign: 'center',
+              border: (t) => `2px dashed ${dragOver ? t.palette.primary.main : t.palette.divider}`,
+              bgcolor: (t) => (dragOver ? 'rgba(124,92,255,0.08)' : 'transparent'),
+              transition: 'all .15s ease',
+            }}
+          >
+            {uploading ? (
+              <CircularProgress size={28} />
+            ) : (
+              <>
+                <CloudUploadOutlined color="primary" sx={{ fontSize: 34, mb: 1 }} />
+                <Typography variant="body2">Drag & drop an image here, or click to browse</Typography>
+              </>
+            )}
+            <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => processFile(e.target.files?.[0])} />
+          </Box>
+        )}
+
+        <Stack direction="row" spacing={1.5}>
+          <Button type="submit" variant="contained" size="large" sx={{ flex: 1 }} disabled={uploading}>
+            {currId ? 'Save changes' : 'Publish'}
+          </Button>
+          <Button onClick={() => { clear(); onClose?.(); }} color="inherit" variant="outlined">
+            Cancel
+          </Button>
+        </Stack>
+      </Stack>
+    </Box>
+  );
+};
 
 export default Form;

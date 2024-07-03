@@ -1,24 +1,29 @@
 import jwt from 'jsonwebtoken';
 
-const auth = async (req, res, next)=>{
+const auth = async (req, res, next) => {
     try {
-        const token = req.headers.authorization.split(" ")[1]
-        const isCustomToken = token.length < 500;
-        let payload;
-        if (token && isCustomToken){
-            payload = jwt.verify(token, process.env.SECRET_KEY);
+        const header = req.headers.authorization;
+        if (!header) return res.status(401).json({ msg: "No token provided" });
 
+        const token = header.split(" ")[1];
+        if (!token) return res.status(401).json({ msg: "No token provided" });
+
+        // App-signed tokens are short; a raw Google credential is a long JWT.
+        const isAppToken = token.length < 500;
+        if (isAppToken) {
+            const payload = jwt.verify(token, process.env.SECRET_KEY);
             req.userId = payload?.id;
-        }else {
-            payload = jwt.decode(token);
-            req.userId = payload?.sub
+        } else {
+            // Legacy fallback for older clients that stored a raw Google credential.
+            const payload = jwt.decode(token);
+            req.userId = payload?.sub;
         }
-    next();
 
+        if (!req.userId) return res.status(401).json({ msg: "Authentication failed" });
+        next();
     } catch (error) {
-        console.log(error);
-        res.status(400).json({"msg":"authentication failed"});
+        res.status(401).json({ msg: "Authentication failed" });
     }
-}
+};
 
 export default auth;

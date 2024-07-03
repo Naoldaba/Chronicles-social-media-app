@@ -1,10 +1,15 @@
 import express from 'express';
-import {signin, signup} from '../controllers/users.js';
+import { signin, signup, googleSignIn, getProfile, updateProfile, followUser } from '../controllers/users.js';
+import auth from '../middleware/auth.js';
 
+const router = express.Router();
 
-const router=express.Router();
+router.post('/signin', signin);
+router.post('/signup', signup);
+router.post('/googleSignIn', googleSignIn);
 
-router.post('/signin',signin);
-router.post('/signup',signup);
+router.get('/:id', getProfile);
+router.patch('/:id', auth, updateProfile);
+router.patch('/:id/follow', auth, followUser);
 
 export default router;

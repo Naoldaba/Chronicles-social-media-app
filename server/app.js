@@ -20,7 +20,9 @@ export const createApp = () => {
         origin: (origin, callback) => {
             // allow REST tools / server-to-server (no origin) and any allowlisted origin
             if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-            return callback(new Error('Not allowed by CORS'));
+            // Disallowed origin: omit CORS headers (browser blocks it) instead of
+            // throwing, which would surface as a noisy 500 for every blocked request.
+            return callback(null, false);
         },
         methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
         allowedHeaders: ['Content-Type', 'Authorization'],

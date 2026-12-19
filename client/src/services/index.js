@@ -1,6 +1,10 @@
 import axios from 'axios';
 
-const baseURL = process.env.REACT_APP_API_URL || 'https://chronicles-backend-self.vercel.app';
+// The backend base URL is configured via REACT_APP_API_URL in the environment
+// (see client/.env / client/.env.example). CRA reads REACT_APP_* at build time.
+// Falls back to the local dev server; trailing slashes are trimmed so request
+// paths like `/posts` don't produce a double slash.
+const baseURL = (process.env.REACT_APP_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
 
 const API = axios.create({ baseURL });
 
